@@ -11,6 +11,7 @@ describe('FacilitiesService', () => {
   beforeEach(async () => {
     repo = {
       getDistinctValues: jest.fn().mockResolvedValue(mockDistinctValues),
+      findWithinDistance: jest.fn().mockResolvedValue([]),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -68,6 +69,62 @@ describe('FacilitiesService', () => {
       const result = await service.getDistinctValues('serviceTypes');
       expect(repo.getDistinctValues).toHaveBeenCalledTimes(2);
       expect(result).toEqual(mockDistinctValues);
+    });
+  });
+
+  describe('searchWithinDistance', () => {
+    it('delegates to repository with defaults and exports facilities', async () => {
+      const exported = {
+        id: 1,
+        name: 'Test Gym',
+        location: { lng: 21.01, lat: 52.23 },
+      };
+      const mockFacility = {
+        export: jest.fn().mockReturnValue(exported),
+      };
+      (repo.findWithinDistance as jest.Mock).mockResolvedValue([mockFacility]);
+
+      const result = await service.searchWithinDistance({
+        point: { lat: 52.2297, lng: 21.0122 },
+        distance: 1000,
+      });
+
+      expect(repo.findWithinDistance).toHaveBeenCalledWith({
+        point: { lat: 52.2297, lng: 21.0122 },
+        distance: 1000,
+        serviceTypes: [],
+        filters: [],
+        cards: [],
+        orderBy: 'distance',
+        page: 0,
+        name: undefined,
+      });
+      expect(mockFacility.export).toHaveBeenCalledTimes(1);
+      expect(result).toEqual([exported]);
+    });
+
+    it('passes optional filters, sorting, and pagination through', async () => {
+      await service.searchWithinDistance({
+        point: { lat: 50.06, lng: 19.94 },
+        distance: 2500,
+        name: 'Pool',
+        serviceTypes: ['swimming'],
+        filters: ['sauna'],
+        cards: ['MultiSport'],
+        orderBy: 'name',
+        page: 3,
+      });
+
+      expect(repo.findWithinDistance).toHaveBeenCalledWith({
+        point: { lat: 50.06, lng: 19.94 },
+        distance: 2500,
+        name: 'Pool',
+        serviceTypes: ['swimming'],
+        filters: ['sauna'],
+        cards: ['MultiSport'],
+        orderBy: 'name',
+        page: 3,
+      });
     });
   });
 });

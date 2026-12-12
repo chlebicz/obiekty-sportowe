@@ -243,6 +243,39 @@ export class FacilitiesService {
     return raw.map((el) => el.export());
   }
 
+  async searchWithinDistance({
+    point,
+    distance,
+    name,
+    filters,
+    serviceTypes,
+    cards,
+    orderBy,
+    page,
+  }: {
+    point: Location;
+    distance: number;
+    name?: string;
+    filters?: string[];
+    serviceTypes?: string[];
+    cards?: string[];
+    orderBy?: 'distance' | 'name';
+    page?: number;
+  }): Promise<ExportedFacility[]> {
+    const raw = await this.facilitiesRepo.findWithinDistance({
+      point,
+      distance,
+      serviceTypes: serviceTypes || [],
+      filters: filters || [],
+      cards: cards || [],
+      orderBy: orderBy || 'distance',
+      page: page || 0,
+      name,
+    });
+
+    return raw.map((el) => el.export());
+  }
+
   fuzzySearch(input: string) {
     return this.facilitiesRepo.fuzzySearch(input);
   }

@@ -24,6 +24,23 @@ class FacilityQueryBuilder extends SelectQueryBuilder<any> {
     );
   }
 
+  whereWithinDistance(
+    lat: number,
+    lng: number,
+    distance: number,
+  ): FacilityQueryBuilder {
+    return this.andWhere(
+      `
+        ST_DWithin(
+          location::geography,
+          ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography,
+          :distance
+        )
+      `,
+      { lng, lat, distance },
+    );
+  }
+
   selectClustered(k: number, from: string) {
     return this.addCommonTableExpression(
       this.createQueryBuilder()
@@ -159,6 +176,51 @@ export class FacilityRepository extends Repository<Facility> {
     if (name) qb = qb.andWhere('similarity(name, :name) > 0.3', { name });
 
     return await qb.getMany();
+  }
+
+  async findWithinDistance({
+    point: { lat, lng },
+    distance,
+    serviceTypes,
+    filters,
+    cards,
+    name,
+    orderBy,
+    page,
+  }: {
+    point: Location;
+    distance: number;
+    serviceTypes: string[];
+    filters: string[];
+    cards: string[];
+    name?: string;
+    orderBy: 'distance' | 'name';
+    page: number;
+  }): Promise<Facility[]> {
+    const objectsPerPage = 10;
+
+    let qb = this.createQueryBuilder()
+      .whereWithinDistance(lat, lng, distance)
+      .andWhere('"serviceTypes" @> :serviceTypes::text[]', { serviceTypes })
+      .andWhere('filters @> :filters::text[]', { filters })
+      .andWhere('cards @> :cards::text[]', { cards });
+
+    if (name) qb = qb.andWhere('similarity(name, :name) > 0.3', { name });
+
+    if (orderBy === 'distance') {
+      qb = qb
+        .addSelect(
+          'ST_Distance(location::geography, ST_SetSRID(ST_MakePoint(:lng, :lat), 4326)::geography)',
+          'distance',
+        )
+        .orderBy('distance', 'ASC');
+    } else {
+      qb = qb.orderBy(orderBy);
+    }
+
+    qb = qb.offset(objectsPerPage * page).limit(objectsPerPage);
+
+    return (await qb.getMany()) as Facility[];
   }
 
   async fuzzySearch(input: string) {

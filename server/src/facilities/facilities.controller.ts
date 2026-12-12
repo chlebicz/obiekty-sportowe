@@ -54,6 +54,55 @@ export class FacilitiesController {
     };
   }
 
+  @Get('/nearby')
+  async searchNearbyFacilities(
+    @Query('lat', ParseFloatPipe) lat: number,
+    @Query('lng', ParseFloatPipe) lng: number,
+    @Query('distance', ParseFloatPipe) distance: number,
+    @Query('name') name?: string,
+    @Query('filters') filters?: string[] | string,
+    @Query('service_types') serviceTypes?: string[] | string,
+    @Query('cards') cards?: string[] | string,
+    @Query('orderby') orderBy?: string,
+    @Query('page') rawPage?: string,
+  ) {
+    if (lat < -90 || lat > 90)
+      throw new BadRequestException('lat must be between -90 and 90');
+    if (lng < -180 || lng > 180)
+      throw new BadRequestException('lng must be between -180 and 180');
+    if (distance < 0 || !Number.isFinite(distance))
+      throw new BadRequestException('distance must be a non-negative number');
+
+    const normalizedCards = typeof cards === 'string' ? [cards] : cards;
+    const normalizedServiceTypes =
+      typeof serviceTypes === 'string' ? [serviceTypes] : serviceTypes;
+    const normalizedFilters = typeof filters === 'string' ? [filters] : filters;
+
+    let page: number | undefined;
+    if (rawPage) {
+      if (!/^\d+$/.test(rawPage)) throw new BadRequestException('invalid page');
+      page = parseInt(rawPage, 10);
+    }
+
+    if (orderBy && orderBy !== 'distance' && orderBy !== 'name')
+      throw new BadRequestException('invalid sorting option');
+
+    const foundFacilities = await this.facilitiesService.searchWithinDistance({
+      point: { lat, lng },
+      distance,
+      name,
+      filters: normalizedFilters,
+      serviceTypes: normalizedServiceTypes,
+      cards: normalizedCards,
+      orderBy: orderBy as 'distance' | 'name' | undefined,
+      page,
+    });
+
+    return {
+      objects: foundFacilities,
+    };
+  }
+
   @Get('/map')
   async searchFacilitiesOnMap(
     @Query('name') name: string,
