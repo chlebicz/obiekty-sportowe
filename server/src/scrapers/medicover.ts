@@ -152,7 +152,7 @@ export class MedicoverTransformer {
   }
 
   private getCards(item: AggregatedMedicoverItem) {
-    return item.cards;
+    return item.cards.map((c) => 'Medicover ' + c);
   }
 
   private getPhone(item: AggregatedMedicoverItem): string {
