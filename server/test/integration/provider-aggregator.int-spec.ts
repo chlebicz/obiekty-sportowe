@@ -2,7 +2,7 @@ import { describe, it, before } from 'node:test';
 import assert from 'node:assert';
 import ProviderAggregator from '../../src/scrapers/provider-aggregator';
 import { CreateFacilityParams } from '../../src/facilities/facilities.service';
-import { SemanticMatcher } from '../../src/scrapers/semantic-matcher';
+import { GeminiMatcher } from '../../src/scrapers/gemini-matcher';
 
 // Helper to create dummy facilities
 const mockFacility = (
@@ -32,15 +32,16 @@ const mockFacility = (
   ...overrides,
 });
 
-describe('ProviderAggregator Integration with real SemanticMatcher', () => {
+describe('ProviderAggregator Integration with real GeminiMatcher', () => {
   let aggregator: ProviderAggregator;
 
-  before(async () => {
-    // Initialize model once
-    console.log('Initializing SemanticMatcher model...');
-    await SemanticMatcher.getInstance().init();
-    console.log('Model initialized.');
-    aggregator = new ProviderAggregator();
+  before(() => {
+    if (!process.env.GEMINI_API_KEY) {
+      throw new Error(
+        'GEMINI_API_KEY environment variable must be set to run integration tests',
+      );
+    }
+    aggregator = new ProviderAggregator(new GeminiMatcher());
   });
 
   it('should merge when city appears in facility name', async () => {
