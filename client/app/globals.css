@@ -24,3 +24,7 @@ body {
   color: var(--foreground);
   font-family: Arial, Helvetica, sans-serif;
 }
+
+.leaflet-popup-content-wrapper .leaflet-popup-content {
+  margin: 4px 12px 10px 12px;
+}

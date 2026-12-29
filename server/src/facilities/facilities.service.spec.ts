@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { FacilitiesService } from './facilities.service';
 import { FacilityRepository } from './facility.repository';
@@ -12,6 +13,8 @@ describe('FacilitiesService', () => {
     repo = {
       getDistinctValues: jest.fn().mockResolvedValue(mockDistinctValues),
       findWithinDistance: jest.fn().mockResolvedValue([]),
+      findAllForMapIndex: jest.fn().mockResolvedValue([]),
+      delete: jest.fn().mockResolvedValue({ affected: 1 }),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -125,6 +128,123 @@ describe('FacilitiesService', () => {
         orderBy: 'name',
         page: 3,
       });
+    });
+  });
+
+  describe('findOnMap', () => {
+    const sampleIndexRows = [
+      {
+        id: 1,
+        name: 'Gym A',
+        lng: 21.01,
+        lat: 52.23,
+        serviceTypes: ['gym'],
+        filters: ['parking'],
+        cards: ['MultiSport'],
+      },
+      {
+        id: 2,
+        name: 'Gym B',
+        lng: 21.01,
+        lat: 52.23,
+        serviceTypes: ['gym'],
+        filters: [],
+        cards: ['MultiSport'],
+      },
+      {
+        id: 3,
+        name: 'Pool C',
+        lng: 21.018,
+        lat: 52.234,
+        serviceTypes: ['swimming'],
+        filters: [],
+        cards: ['Medicover'],
+      },
+    ];
+
+    it('clusters in memory and includes sorted cluster facilities when bounds are within max zoom span', async () => {
+      (repo.findAllForMapIndex as jest.Mock).mockResolvedValue(sampleIndexRows);
+
+      const result = await service.findOnMap({
+        bounds: {
+          northEast: { lat: 52.235, lng: 21.02 },
+          southWest: { lat: 52.225, lng: 21.0 },
+        },
+        includeFacilities: true,
+      });
+
+      expect(repo.findAllForMapIndex).toHaveBeenCalledTimes(1);
+      expect(result).toEqual([
+        {
+          type: 'cluster',
+          value: {
+            count: 2,
+            location: { lng: 21.01, lat: 52.23 },
+            facilities: [
+              { id: 1, name: 'Gym A' },
+              { id: 2, name: 'Gym B' },
+            ],
+          },
+        },
+        {
+          type: 'singleton',
+          value: {
+            id: 3,
+            location: { lng: 21.018, lat: 52.234 },
+          },
+        },
+      ]);
+    });
+
+    it('reuses cached spatial index across requests and refreshes after TTL or mutation', async () => {
+      const now = 1_000_000;
+      jest.spyOn(Date, 'now').mockReturnValue(now);
+      (repo.findAllForMapIndex as jest.Mock).mockResolvedValue(sampleIndexRows);
+
+      const bounds = {
+        northEast: { lat: 54.0, lng: 23.0 },
+        southWest: { lat: 50.0, lng: 18.0 },
+      };
+
+      await service.findOnMap({ bounds });
+      await service.findOnMap({ bounds, cards: ['MultiSport'] });
+      expect(repo.findAllForMapIndex).toHaveBeenCalledTimes(1);
+
+      // Expire TTL
+      jest.spyOn(Date, 'now').mockReturnValue(now + service.CACHE_TTL + 1);
+      await service.findOnMap({ bounds });
+      expect(repo.findAllForMapIndex).toHaveBeenCalledTimes(2);
+
+      // Invalidate via write
+      await service.remove(1);
+      await service.findOnMap({ bounds });
+      expect(repo.findAllForMapIndex).toHaveBeenCalledTimes(3);
+    });
+
+    it('throws BadRequestException when includeFacilities is true and bounds exceed max zoom span', async () => {
+      await expect(
+        service.findOnMap({
+          bounds: {
+            northEast: { lat: 52.3, lng: 21.1 },
+            southWest: { lat: 52.2, lng: 21.0 },
+          },
+          includeFacilities: true,
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(repo.findAllForMapIndex).not.toHaveBeenCalled();
+    });
+
+    it('allows large bounds when includeFacilities is false', async () => {
+      await service.findOnMap({
+        bounds: {
+          northEast: { lat: 54.0, lng: 23.0 },
+          southWest: { lat: 50.0, lng: 18.0 },
+        },
+        includeFacilities: false,
+      });
+
+      expect(repo.findAllForMapIndex).toHaveBeenCalledTimes(1);
     });
   });
 });

@@ -110,4 +110,71 @@ describe('FacilitiesController', () => {
       ).rejects.toThrow(BadRequestException);
     });
   });
+
+  describe('searchFacilitiesOnMap', () => {
+    it('passes includeFacilities=true when include_facilities query is "true"', async () => {
+      const mockObjects = [
+        {
+          type: 'cluster',
+          value: {
+            count: 2,
+            location: { lng: 21.01, lat: 52.23 },
+            facilities: [
+              { id: 1, name: 'Gym A' },
+              { id: 2, name: 'Gym B' },
+            ],
+          },
+        },
+      ];
+      const spy = jest
+        .spyOn(service, 'findOnMap')
+        .mockResolvedValue(mockObjects);
+
+      const res = await controller.searchFacilitiesOnMap(
+        '',
+        [],
+        [],
+        [],
+        21.1,
+        52.3,
+        21.0,
+        52.2,
+        'true',
+      );
+
+      expect(spy).toHaveBeenCalledWith({
+        bounds: {
+          northEast: { lng: 21.1, lat: 52.3 },
+          southWest: { lng: 21.0, lat: 52.2 },
+        },
+        name: '',
+        filters: [],
+        serviceTypes: [],
+        cards: [],
+        includeFacilities: true,
+      });
+      expect(res).toEqual({ objects: mockObjects });
+    });
+
+    it('defaults includeFacilities to false when query param is omitted', async () => {
+      const spy = jest.spyOn(service, 'findOnMap').mockResolvedValue([]);
+
+      await controller.searchFacilitiesOnMap(
+        '',
+        [],
+        [],
+        [],
+        21.1,
+        52.3,
+        21.0,
+        52.2,
+      );
+
+      expect(spy).toHaveBeenCalledWith(
+        expect.objectContaining({
+          includeFacilities: false,
+        }),
+      );
+    });
+  });
 });

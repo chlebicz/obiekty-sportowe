@@ -38,7 +38,13 @@
     "moreInfo": "Więcej informacji"
   },
   "ImageGallery": {
-    "noImages": "Brak zdjęć :("
+    "noImages": "Brak zdjęć :(",
+    "imageUnavailable": "Zdjęcie niedostępne",
+    "imageAlt": "Zdjęcie obiektu {number}"
+  },
+  "Map": {
+    "selectFacility": "Wybierz obiekt",
+    "loading": "Ładowanie..."
   },
   "Navbar": {
     "sportsFacilities": "Obiekty sportowe",

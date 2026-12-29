@@ -1,10 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { FacilityRepository, Location } from './facility.repository';
 import {
   ExportedFacility,
   Facility,
   FacilityProvider,
 } from './facility.entity';
+import { FacilitySpatialIndex, MapObject } from './facility-spatial-index';
 
 export type CreateFacilityParams = {
   name: string;
@@ -32,7 +33,45 @@ export type CreateFacilityParams = {
 
 @Injectable()
 export class FacilitiesService {
+  readonly MAX_INCLUDE_FACILITIES_LAT_SPAN = 0.02;
+  readonly MAX_INCLUDE_FACILITIES_LNG_SPAN = 0.03;
+
+  private mapIndexCache: {
+    index: FacilitySpatialIndex;
+    timestamp: number;
+  } | null = null;
+  private mapIndexLoadPromise: Promise<FacilitySpatialIndex> | null = null;
+
   constructor(private readonly facilitiesRepo: FacilityRepository) {}
+
+  invalidateMapIndex() {
+    this.mapIndexCache = null;
+    this.mapIndexLoadPromise = null;
+  }
+
+  private async getMapIndex(): Promise<FacilitySpatialIndex> {
+    if (
+      this.mapIndexCache &&
+      Date.now() - this.mapIndexCache.timestamp < this.CACHE_TTL
+    ) {
+      return this.mapIndexCache.index;
+    }
+
+    if (!this.mapIndexLoadPromise) {
+      this.mapIndexLoadPromise = this.facilitiesRepo
+        .findAllForMapIndex()
+        .then((rows) => {
+          const index = new FacilitySpatialIndex(rows);
+          this.mapIndexCache = { index, timestamp: Date.now() };
+          return index;
+        })
+        .finally(() => {
+          this.mapIndexLoadPromise = null;
+        });
+    }
+
+    return this.mapIndexLoadPromise;
+  }
 
   async findOnMap({
     name,
@@ -40,6 +79,7 @@ export class FacilitiesService {
     serviceTypes,
     cards,
     bounds: { northEast, southWest },
+    includeFacilities,
   }: {
     bounds: {
       northEast: Location;
@@ -49,8 +89,25 @@ export class FacilitiesService {
     filters?: string[];
     cards?: string[];
     name?: string;
-  }) {
-    const raw = await this.facilitiesRepo.findOnMap({
+    includeFacilities?: boolean;
+  }): Promise<MapObject[]> {
+    if (includeFacilities) {
+      const latSpan = Math.abs(northEast.lat - southWest.lat);
+      const lngSpan = Math.abs(northEast.lng - southWest.lng);
+
+      if (
+        latSpan > this.MAX_INCLUDE_FACILITIES_LAT_SPAN ||
+        lngSpan > this.MAX_INCLUDE_FACILITIES_LNG_SPAN
+      ) {
+        throw new BadRequestException(
+          'includeFacilities is only allowed at max zoom',
+        );
+      }
+    }
+
+    const index = await this.getMapIndex();
+
+    return index.query({
       bounds: {
         neLat: northEast.lat,
         neLng: northEast.lng,
@@ -61,22 +118,7 @@ export class FacilitiesService {
       filters: filters || [],
       cards: cards || [],
       name,
-    });
-
-    return raw.map((rawObj) => {
-      const [lng, lat] = rawObj.value.location.coordinates;
-      const { count, id } = rawObj.value;
-
-      if (rawObj.type === 'cluster')
-        return {
-          type: 'cluster',
-          value: { count, location: { lng, lat } },
-        };
-
-      return {
-        type: 'singleton',
-        value: { id, location: { lng, lat } },
-      };
+      includeFacilities,
     });
   }
 
@@ -87,16 +129,22 @@ export class FacilitiesService {
     return facility.export();
   }
 
-  remove(id: number) {
-    return this.facilitiesRepo.delete({ id });
+  async remove(id: number) {
+    const res = await this.facilitiesRepo.delete({ id });
+    this.invalidateMapIndex();
+    return res;
   }
 
-  removeMany(ids: number[]) {
-    return this.facilitiesRepo.delete(ids);
+  async removeMany(ids: number[]) {
+    const res = await this.facilitiesRepo.delete(ids);
+    this.invalidateMapIndex();
+    return res;
   }
 
-  removeAll() {
-    return this.facilitiesRepo.deleteAll();
+  async removeAll() {
+    const res = await this.facilitiesRepo.deleteAll();
+    this.invalidateMapIndex();
+    return res;
   }
 
   getAll() {
@@ -106,12 +154,14 @@ export class FacilitiesService {
   async createFacility(params: CreateFacilityParams): Promise<Facility> {
     const facility = this.toFacility(params);
     await this.facilitiesRepo.insert(facility);
+    this.invalidateMapIndex();
     return facility;
   }
 
   async createMany(params: CreateFacilityParams[]) {
     const facilities = params.map((p) => this.toFacility(p));
     await this.facilitiesRepo.save(facilities, { chunk: 100 });
+    this.invalidateMapIndex();
     return facilities;
   }
 
@@ -166,7 +216,7 @@ export class FacilitiesService {
     });
   }
 
-  updateFacility(id: number, updated: Partial<CreateFacilityParams>) {
+  async updateFacility(id: number, updated: Partial<CreateFacilityParams>) {
     const facility: Partial<Facility> = {};
     const copyFields: (keyof Facility & keyof CreateFacilityParams)[] = [
       'cards',
@@ -198,7 +248,9 @@ export class FacilitiesService {
       facility.location = { type: 'Point', coordinates: [lng, lat] };
     }
 
-    return this.facilitiesRepo.update({ id }, facility);
+    const res = await this.facilitiesRepo.update({ id }, facility);
+    this.invalidateMapIndex();
+    return res;
   }
 
   countFacilities() {

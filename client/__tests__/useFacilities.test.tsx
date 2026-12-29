@@ -46,4 +46,25 @@ describe(useFacilities, () => {
     expect(result.current).toEqual([]);
     expect(mockFindInBounds).not.toHaveBeenCalled();
   });
+
+  it('passes includeFacilities option to findOnMap', async () => {
+    const mapBounds: LatLngBounds = {
+      northEast: { lat: 52.25, lng: 21.10 },
+      southWest: { lat: 52.20, lng: 21.00 },
+    };
+
+    mockFindInBounds.mockResolvedValue([]);
+
+    renderHook(
+      () => useFacilities({ mapBounds }, { includeFacilities: true }),
+      { wrapper }
+    );
+
+    await waitFor(() => {
+      expect(mockFindInBounds).toHaveBeenCalledWith(
+        { mapBounds },
+        expect.objectContaining({ includeFacilities: true })
+      );
+    });
+  });
 });

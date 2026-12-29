@@ -28,9 +28,15 @@ export interface FacilitySingleton {
   location: { lng: number, lat: number };
 }
 
+export interface ClusterFacility {
+  id: number;
+  name: string;
+}
+
 export interface FacilityCluster {
   count: number;
   location: { lng: number, lat: number };
+  facilities?: ClusterFacility[];
 }
 
 export interface MapObj {
@@ -74,9 +80,10 @@ export class FacilitiesService {
       selectedCards,
       selectedFilters,
       selectedServiceTypes
-    }: Partial<SearchParams>, options?: { signal?: AbortSignal }
+    }: Partial<SearchParams>,
+    options?: { signal?: AbortSignal, includeFacilities?: boolean }
   ) : Promise<MapObj[]> {
-    const { signal } = options || {};
+    const { signal, includeFacilities } = options || {};
 
     const ne = mapBounds!.northEast;
     const sw = mapBounds!.southWest;
@@ -90,7 +97,8 @@ export class FacilitiesService {
         name: searchValue,
         cards: selectedCards,
         service_types: selectedServiceTypes,
-        filters: selectedFilters
+        filters: selectedFilters,
+        include_facilities: includeFacilities ? 'true' : undefined
       },
       signal
     })
