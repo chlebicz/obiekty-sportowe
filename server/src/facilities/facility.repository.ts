@@ -1,5 +1,6 @@
 import { Repository, DataSource, SelectQueryBuilder } from 'typeorm';
 import { Facility } from './facility.entity';
+import type { MapIndexFacilityRow } from './facility-spatial-index';
 
 export interface Location {
   lat: number;
@@ -278,6 +279,37 @@ export class FacilityRepository extends Repository<Facility> {
       .setParameters({ input })
       .take(10)
       .execute();
+  }
+
+  async findAllForMapIndex(): Promise<MapIndexFacilityRow[]> {
+    const raw = (await this.createRawQueryBuilder()
+      .select('f.id', 'id')
+      .addSelect('f.name', 'name')
+      .addSelect('ST_X(f.location)', 'lng')
+      .addSelect('ST_Y(f.location)', 'lat')
+      .addSelect('f."serviceTypes"', 'serviceTypes')
+      .addSelect('f.filters', 'filters')
+      .addSelect('f.cards', 'cards')
+      .from('facilities', 'f')
+      .execute()) as Array<{
+      id: number | string;
+      name: string;
+      lng: number | string;
+      lat: number | string;
+      serviceTypes: string[] | null;
+      filters: string[] | null;
+      cards: string[] | null;
+    }>;
+
+    return raw.map((row) => ({
+      id: Number(row.id),
+      name: row.name,
+      lng: Number(row.lng),
+      lat: Number(row.lat),
+      serviceTypes: row.serviceTypes ?? [],
+      filters: row.filters ?? [],
+      cards: row.cards ?? [],
+    }));
   }
 
   async getDistinctValues(arrayField: 'serviceTypes' | 'filters' | 'cards') {

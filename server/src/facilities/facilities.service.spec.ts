@@ -13,7 +13,8 @@ describe('FacilitiesService', () => {
     repo = {
       getDistinctValues: jest.fn().mockResolvedValue(mockDistinctValues),
       findWithinDistance: jest.fn().mockResolvedValue([]),
-      findOnMap: jest.fn().mockResolvedValue([]),
+      findAllForMapIndex: jest.fn().mockResolvedValue([]),
+      delete: jest.fn().mockResolvedValue({ affected: 1 }),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -131,27 +132,38 @@ describe('FacilitiesService', () => {
   });
 
   describe('findOnMap', () => {
-    it('forwards includeFacilities and maps cluster facilities when bounds are within max zoom span', async () => {
-      (repo.findOnMap as jest.Mock).mockResolvedValue([
-        {
-          type: 'cluster',
-          value: {
-            count: 2,
-            location: { coordinates: [21.01, 52.23] },
-            facilities: [
-              { id: 1, name: 'Gym A' },
-              { id: 2, name: 'Gym B' },
-            ],
-          },
-        },
-        {
-          type: 'singleton',
-          value: {
-            id: 3,
-            location: { coordinates: [21.012, 52.231] },
-          },
-        },
-      ]);
+    const sampleIndexRows = [
+      {
+        id: 1,
+        name: 'Gym A',
+        lng: 21.01,
+        lat: 52.23,
+        serviceTypes: ['gym'],
+        filters: ['parking'],
+        cards: ['MultiSport'],
+      },
+      {
+        id: 2,
+        name: 'Gym B',
+        lng: 21.01,
+        lat: 52.23,
+        serviceTypes: ['gym'],
+        filters: [],
+        cards: ['MultiSport'],
+      },
+      {
+        id: 3,
+        name: 'Pool C',
+        lng: 21.018,
+        lat: 52.234,
+        serviceTypes: ['swimming'],
+        filters: [],
+        cards: ['Medicover'],
+      },
+    ];
+
+    it('clusters in memory and includes sorted cluster facilities when bounds are within max zoom span', async () => {
+      (repo.findAllForMapIndex as jest.Mock).mockResolvedValue(sampleIndexRows);
 
       const result = await service.findOnMap({
         bounds: {
@@ -161,9 +173,7 @@ describe('FacilitiesService', () => {
         includeFacilities: true,
       });
 
-      expect(repo.findOnMap).toHaveBeenCalledWith(
-        expect.objectContaining({ includeFacilities: true }),
-      );
+      expect(repo.findAllForMapIndex).toHaveBeenCalledTimes(1);
       expect(result).toEqual([
         {
           type: 'cluster',
@@ -180,10 +190,35 @@ describe('FacilitiesService', () => {
           type: 'singleton',
           value: {
             id: 3,
-            location: { lng: 21.012, lat: 52.231 },
+            location: { lng: 21.018, lat: 52.234 },
           },
         },
       ]);
+    });
+
+    it('reuses cached spatial index across requests and refreshes after TTL or mutation', async () => {
+      const now = 1_000_000;
+      jest.spyOn(Date, 'now').mockReturnValue(now);
+      (repo.findAllForMapIndex as jest.Mock).mockResolvedValue(sampleIndexRows);
+
+      const bounds = {
+        northEast: { lat: 54.0, lng: 23.0 },
+        southWest: { lat: 50.0, lng: 18.0 },
+      };
+
+      await service.findOnMap({ bounds });
+      await service.findOnMap({ bounds, cards: ['MultiSport'] });
+      expect(repo.findAllForMapIndex).toHaveBeenCalledTimes(1);
+
+      // Expire TTL
+      jest.spyOn(Date, 'now').mockReturnValue(now + service.CACHE_TTL + 1);
+      await service.findOnMap({ bounds });
+      expect(repo.findAllForMapIndex).toHaveBeenCalledTimes(2);
+
+      // Invalidate via write
+      await service.remove(1);
+      await service.findOnMap({ bounds });
+      expect(repo.findAllForMapIndex).toHaveBeenCalledTimes(3);
     });
 
     it('throws BadRequestException when includeFacilities is true and bounds exceed max zoom span', async () => {
@@ -197,7 +232,7 @@ describe('FacilitiesService', () => {
         }),
       ).rejects.toThrow(BadRequestException);
 
-      expect(repo.findOnMap).not.toHaveBeenCalled();
+      expect(repo.findAllForMapIndex).not.toHaveBeenCalled();
     });
 
     it('allows large bounds when includeFacilities is false', async () => {
@@ -209,9 +244,7 @@ describe('FacilitiesService', () => {
         includeFacilities: false,
       });
 
-      expect(repo.findOnMap).toHaveBeenCalledWith(
-        expect.objectContaining({ includeFacilities: false }),
-      );
+      expect(repo.findAllForMapIndex).toHaveBeenCalledTimes(1);
     });
   });
 });

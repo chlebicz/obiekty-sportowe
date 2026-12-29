@@ -2,6 +2,7 @@ import { DataSource } from 'typeorm';
 import { env } from '../../src/env';
 import { Facility } from '../../src/facilities/facility.entity';
 import { FacilityRepository } from '../../src/facilities/facility.repository';
+import { FacilitiesService } from '../../src/facilities/facilities.service';
 
 async function runBenchmark() {
   console.log('Starting benchmark...');
@@ -69,6 +70,8 @@ async function runBenchmark() {
     // 2. Measure Query Performance
     console.log('Running spatial queries...');
 
+    const service = new FacilitiesService(repository);
+
     // Define a bounding box that covers a chunk of the map
     const bounds = {
       swLat: 50.0,
@@ -78,8 +81,9 @@ async function runBenchmark() {
     };
 
     const iterations = 20;
-    const start = performance.now();
 
+    // Legacy PostGIS ST_ClusterKMeans
+    const dbStart = performance.now();
     for (let i = 0; i < iterations; i++) {
       await repository.findOnMap({
         bounds,
@@ -88,14 +92,42 @@ async function runBenchmark() {
         cards: [],
       });
     }
+    const dbDuration = performance.now() - dbStart;
 
-    const end = performance.now();
-    const duration = end - start;
-    const avgTime = duration / iterations;
+    // In-memory server index (cold load + warm queries)
+    const coldStart = performance.now();
+    await service.findOnMap({
+      bounds: {
+        southWest: { lat: bounds.swLat, lng: bounds.swLng },
+        northEast: { lat: bounds.neLat, lng: bounds.neLng },
+      },
+    });
+    const coldDuration = performance.now() - coldStart;
 
-    console.log(`\nBenchmark Results:`);
-    console.log(`Total Time (${iterations} queries): ${duration.toFixed(2)}ms`);
-    console.log(`Average Time per Query: ${avgTime.toFixed(2)}ms`);
+    const memStart = performance.now();
+    for (let i = 0; i < iterations; i++) {
+      await service.findOnMap({
+        bounds: {
+          southWest: { lat: bounds.swLat, lng: bounds.swLng },
+          northEast: { lat: bounds.neLat, lng: bounds.neLng },
+        },
+      });
+    }
+    const memDuration = performance.now() - memStart;
+
+    console.log(`\nBenchmark Results (${iterations} queries):`);
+    console.log(
+      `PostGIS ST_ClusterKMeans: total=${dbDuration.toFixed(2)}ms, avg=${(dbDuration / iterations).toFixed(2)}ms`,
+    );
+    console.log(
+      `In-memory cold load (DB fetch + pyramid build): ${coldDuration.toFixed(2)}ms`,
+    );
+    console.log(
+      `In-memory warm queries:   total=${memDuration.toFixed(2)}ms, avg=${(memDuration / iterations).toFixed(4)}ms`,
+    );
+    console.log(
+      `Speedup (warm vs PostGIS): ${(dbDuration / memDuration).toFixed(1)}x`,
+    );
   } catch (error) {
     console.error('Benchmark failed:', error);
   } finally {

@@ -5,6 +5,7 @@ import {
   Facility,
   FacilityProvider,
 } from './facility.entity';
+import { FacilitySpatialIndex, MapObject } from './facility-spatial-index';
 
 export type CreateFacilityParams = {
   name: string;
@@ -35,7 +36,42 @@ export class FacilitiesService {
   readonly MAX_INCLUDE_FACILITIES_LAT_SPAN = 0.02;
   readonly MAX_INCLUDE_FACILITIES_LNG_SPAN = 0.03;
 
+  private mapIndexCache: {
+    index: FacilitySpatialIndex;
+    timestamp: number;
+  } | null = null;
+  private mapIndexLoadPromise: Promise<FacilitySpatialIndex> | null = null;
+
   constructor(private readonly facilitiesRepo: FacilityRepository) {}
+
+  invalidateMapIndex() {
+    this.mapIndexCache = null;
+    this.mapIndexLoadPromise = null;
+  }
+
+  private async getMapIndex(): Promise<FacilitySpatialIndex> {
+    if (
+      this.mapIndexCache &&
+      Date.now() - this.mapIndexCache.timestamp < this.CACHE_TTL
+    ) {
+      return this.mapIndexCache.index;
+    }
+
+    if (!this.mapIndexLoadPromise) {
+      this.mapIndexLoadPromise = this.facilitiesRepo
+        .findAllForMapIndex()
+        .then((rows) => {
+          const index = new FacilitySpatialIndex(rows);
+          this.mapIndexCache = { index, timestamp: Date.now() };
+          return index;
+        })
+        .finally(() => {
+          this.mapIndexLoadPromise = null;
+        });
+    }
+
+    return this.mapIndexLoadPromise;
+  }
 
   async findOnMap({
     name,
@@ -54,7 +90,7 @@ export class FacilitiesService {
     cards?: string[];
     name?: string;
     includeFacilities?: boolean;
-  }) {
+  }): Promise<MapObject[]> {
     if (includeFacilities) {
       const latSpan = Math.abs(northEast.lat - southWest.lat);
       const lngSpan = Math.abs(northEast.lng - southWest.lng);
@@ -69,7 +105,9 @@ export class FacilitiesService {
       }
     }
 
-    const raw = await this.facilitiesRepo.findOnMap({
+    const index = await this.getMapIndex();
+
+    return index.query({
       bounds: {
         neLat: northEast.lat,
         neLng: northEast.lng,
@@ -82,27 +120,6 @@ export class FacilitiesService {
       name,
       includeFacilities,
     });
-
-    return raw.map((rawObj) => {
-      const [lng, lat] = rawObj.value.location.coordinates;
-
-      if (rawObj.type === 'cluster') {
-        const { count, facilities } = rawObj.value;
-        return {
-          type: 'cluster',
-          value: {
-            count,
-            location: { lng, lat },
-            ...(facilities ? { facilities } : {}),
-          },
-        };
-      }
-
-      return {
-        type: 'singleton',
-        value: { id: rawObj.value.id, location: { lng, lat } },
-      };
-    });
   }
 
   async getFacilityData(id: number) {
@@ -112,16 +129,22 @@ export class FacilitiesService {
     return facility.export();
   }
 
-  remove(id: number) {
-    return this.facilitiesRepo.delete({ id });
+  async remove(id: number) {
+    const res = await this.facilitiesRepo.delete({ id });
+    this.invalidateMapIndex();
+    return res;
   }
 
-  removeMany(ids: number[]) {
-    return this.facilitiesRepo.delete(ids);
+  async removeMany(ids: number[]) {
+    const res = await this.facilitiesRepo.delete(ids);
+    this.invalidateMapIndex();
+    return res;
   }
 
-  removeAll() {
-    return this.facilitiesRepo.deleteAll();
+  async removeAll() {
+    const res = await this.facilitiesRepo.deleteAll();
+    this.invalidateMapIndex();
+    return res;
   }
 
   getAll() {
@@ -131,12 +154,14 @@ export class FacilitiesService {
   async createFacility(params: CreateFacilityParams): Promise<Facility> {
     const facility = this.toFacility(params);
     await this.facilitiesRepo.insert(facility);
+    this.invalidateMapIndex();
     return facility;
   }
 
   async createMany(params: CreateFacilityParams[]) {
     const facilities = params.map((p) => this.toFacility(p));
     await this.facilitiesRepo.save(facilities, { chunk: 100 });
+    this.invalidateMapIndex();
     return facilities;
   }
 
@@ -191,7 +216,7 @@ export class FacilitiesService {
     });
   }
 
-  updateFacility(id: number, updated: Partial<CreateFacilityParams>) {
+  async updateFacility(id: number, updated: Partial<CreateFacilityParams>) {
     const facility: Partial<Facility> = {};
     const copyFields: (keyof Facility & keyof CreateFacilityParams)[] = [
       'cards',
@@ -223,7 +248,9 @@ export class FacilitiesService {
       facility.location = { type: 'Point', coordinates: [lng, lat] };
     }
 
-    return this.facilitiesRepo.update({ id }, facility);
+    const res = await this.facilitiesRepo.update({ id }, facility);
+    this.invalidateMapIndex();
+    return res;
   }
 
   countFacilities() {
