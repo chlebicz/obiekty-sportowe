@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { FacilityRepository, Location } from './facility.repository';
 import {
   ExportedFacility,
@@ -32,6 +32,9 @@ export type CreateFacilityParams = {
 
 @Injectable()
 export class FacilitiesService {
+  readonly MAX_INCLUDE_FACILITIES_LAT_SPAN = 0.02;
+  readonly MAX_INCLUDE_FACILITIES_LNG_SPAN = 0.03;
+
   constructor(private readonly facilitiesRepo: FacilityRepository) {}
 
   async findOnMap({
@@ -40,6 +43,7 @@ export class FacilitiesService {
     serviceTypes,
     cards,
     bounds: { northEast, southWest },
+    includeFacilities,
   }: {
     bounds: {
       northEast: Location;
@@ -49,7 +53,22 @@ export class FacilitiesService {
     filters?: string[];
     cards?: string[];
     name?: string;
+    includeFacilities?: boolean;
   }) {
+    if (includeFacilities) {
+      const latSpan = Math.abs(northEast.lat - southWest.lat);
+      const lngSpan = Math.abs(northEast.lng - southWest.lng);
+
+      if (
+        latSpan > this.MAX_INCLUDE_FACILITIES_LAT_SPAN ||
+        lngSpan > this.MAX_INCLUDE_FACILITIES_LNG_SPAN
+      ) {
+        throw new BadRequestException(
+          'includeFacilities is only allowed at max zoom',
+        );
+      }
+    }
+
     const raw = await this.facilitiesRepo.findOnMap({
       bounds: {
         neLat: northEast.lat,
@@ -61,21 +80,27 @@ export class FacilitiesService {
       filters: filters || [],
       cards: cards || [],
       name,
+      includeFacilities,
     });
 
     return raw.map((rawObj) => {
       const [lng, lat] = rawObj.value.location.coordinates;
-      const { count, id } = rawObj.value;
 
-      if (rawObj.type === 'cluster')
+      if (rawObj.type === 'cluster') {
+        const { count, facilities } = rawObj.value;
         return {
           type: 'cluster',
-          value: { count, location: { lng, lat } },
+          value: {
+            count,
+            location: { lng, lat },
+            ...(facilities ? { facilities } : {}),
+          },
         };
+      }
 
       return {
         type: 'singleton',
-        value: { id, location: { lng, lat } },
+        value: { id: rawObj.value.id, location: { lng, lat } },
       };
     });
   }

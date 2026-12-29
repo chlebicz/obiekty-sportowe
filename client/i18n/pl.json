@@ -40,6 +40,10 @@
   "ImageGallery": {
     "noImages": "Brak zdjęć :("
   },
+  "Map": {
+    "selectFacility": "Wybierz obiekt",
+    "loading": "Ładowanie..."
+  },
   "Navbar": {
     "sportsFacilities": "Obiekty sportowe",
     "author": "Autor",

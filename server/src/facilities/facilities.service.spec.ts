@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import { Test, TestingModule } from '@nestjs/testing';
 import { FacilitiesService } from './facilities.service';
 import { FacilityRepository } from './facility.repository';
@@ -12,6 +13,7 @@ describe('FacilitiesService', () => {
     repo = {
       getDistinctValues: jest.fn().mockResolvedValue(mockDistinctValues),
       findWithinDistance: jest.fn().mockResolvedValue([]),
+      findOnMap: jest.fn().mockResolvedValue([]),
     };
 
     const module: TestingModule = await Test.createTestingModule({
@@ -125,6 +127,91 @@ describe('FacilitiesService', () => {
         orderBy: 'name',
         page: 3,
       });
+    });
+  });
+
+  describe('findOnMap', () => {
+    it('forwards includeFacilities and maps cluster facilities when bounds are within max zoom span', async () => {
+      (repo.findOnMap as jest.Mock).mockResolvedValue([
+        {
+          type: 'cluster',
+          value: {
+            count: 2,
+            location: { coordinates: [21.01, 52.23] },
+            facilities: [
+              { id: 1, name: 'Gym A' },
+              { id: 2, name: 'Gym B' },
+            ],
+          },
+        },
+        {
+          type: 'singleton',
+          value: {
+            id: 3,
+            location: { coordinates: [21.012, 52.231] },
+          },
+        },
+      ]);
+
+      const result = await service.findOnMap({
+        bounds: {
+          northEast: { lat: 52.235, lng: 21.02 },
+          southWest: { lat: 52.225, lng: 21.0 },
+        },
+        includeFacilities: true,
+      });
+
+      expect(repo.findOnMap).toHaveBeenCalledWith(
+        expect.objectContaining({ includeFacilities: true }),
+      );
+      expect(result).toEqual([
+        {
+          type: 'cluster',
+          value: {
+            count: 2,
+            location: { lng: 21.01, lat: 52.23 },
+            facilities: [
+              { id: 1, name: 'Gym A' },
+              { id: 2, name: 'Gym B' },
+            ],
+          },
+        },
+        {
+          type: 'singleton',
+          value: {
+            id: 3,
+            location: { lng: 21.012, lat: 52.231 },
+          },
+        },
+      ]);
+    });
+
+    it('throws BadRequestException when includeFacilities is true and bounds exceed max zoom span', async () => {
+      await expect(
+        service.findOnMap({
+          bounds: {
+            northEast: { lat: 52.3, lng: 21.1 },
+            southWest: { lat: 52.2, lng: 21.0 },
+          },
+          includeFacilities: true,
+        }),
+      ).rejects.toThrow(BadRequestException);
+
+      expect(repo.findOnMap).not.toHaveBeenCalled();
+    });
+
+    it('allows large bounds when includeFacilities is false', async () => {
+      await service.findOnMap({
+        bounds: {
+          northEast: { lat: 54.0, lng: 23.0 },
+          southWest: { lat: 50.0, lng: 18.0 },
+        },
+        includeFacilities: false,
+      });
+
+      expect(repo.findOnMap).toHaveBeenCalledWith(
+        expect.objectContaining({ includeFacilities: false }),
+      );
     });
   });
 });

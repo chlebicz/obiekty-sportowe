@@ -113,11 +113,14 @@ export class FacilitiesController {
     @Query('nelat', ParseFloatPipe) northEastLat: number,
     @Query('swlng', ParseFloatPipe) southWestLng: number,
     @Query('swlat', ParseFloatPipe) southWestLat: number,
+    @Query('include_facilities') rawIncludeFacilities?: string,
   ) {
     // little workaround
     if (typeof cards === 'string') cards = [cards];
     if (typeof serviceTypes === 'string') serviceTypes = [serviceTypes];
     if (typeof filters === 'string') filters = [filters];
+
+    const includeFacilities = rawIncludeFacilities === 'true';
 
     const foundFacilities = await this.facilitiesService.findOnMap({
       bounds: {
@@ -128,6 +131,7 @@ export class FacilitiesController {
       filters,
       serviceTypes,
       cards,
+      includeFacilities,
     });
 
     return {

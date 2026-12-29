@@ -40,6 +40,10 @@
   "ImageGallery": {
     "noImages": "No images provided :("
   },
+  "Map": {
+    "selectFacility": "Select a facility",
+    "loading": "Loading..."
+  },
   "Navbar": {
     "sportsFacilities": "Sports facilities",
     "author": "Author",
