@@ -1,0 +1,92 @@
+name: Build & Deploy
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04-arm
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compute image tag
+        id: meta
+        run: echo "tag=sha-${GITHUB_SHA::7}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push backend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./server
+          platforms: linux/arm64
+          push: true
+          tags: |
+            ghcr.io/chlebicz/obiekty-sportowe-backend:${{ steps.meta.outputs.tag }}
+            ghcr.io/chlebicz/obiekty-sportowe-backend:latest
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Build and push frontend image
+        uses: docker/build-push-action@v6
+        with:
+          context: ./client
+          platforms: linux/arm64
+          push: true
+          build-args: |
+            NEXT_PUBLIC_API_URL=https://obiekty.chlebi.cz/api
+          tags: |
+            ghcr.io/chlebicz/obiekty-sportowe-frontend:${{ steps.meta.outputs.tag }}
+            ghcr.io/chlebicz/obiekty-sportowe-frontend:latest
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+  update-env:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: deploy
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: chlebicz/obiekty-sportowe-env
+          token: ${{ secrets.ENV_REPO_TOKEN }}
+          ref: main
+
+      - name: Update image tags in app.yaml
+        env:
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          sed -i -E "s|(ghcr\.io/chlebicz/obiekty-sportowe-backend:).*|\1${TAG}|" app.yaml
+          sed -i -E "s|(ghcr\.io/chlebicz/obiekty-sportowe-frontend:).*|\1${TAG}|" app.yaml
+
+      - name: Commit and push updated manifests
+        env:
+          TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add app.yaml
+          if git diff --staged --quiet; then
+            echo "No changes to commit."
+            exit 0
+          fi
+          git commit -m "chore: update images to ${TAG}"
+          git push origin main
