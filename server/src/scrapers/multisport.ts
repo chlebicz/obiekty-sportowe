@@ -100,7 +100,7 @@ export class DummyMultisportFetcher extends MultisportFetcher {
   }
 }
 
-class MultisportTransformer {
+export class MultisportTransformer {
   constructor(
     private cards: Record<number, string>,
     private activities: Record<number, string>,
@@ -157,7 +157,12 @@ class MultisportTransformer {
   }
 
   private getImages(item: MultisportItem) {
-    return item.logo ? ['https://wys.benefitsystems.pl/' + item.logo] : [];
+    if (!item.logo) return [];
+
+    const url = /^https?:\/\//i.test(item.logo)
+      ? item.logo
+      : 'https://wys.benefitsystems.pl/' + item.logo.replace(/^\/+/, '');
+    return [url];
   }
 
   private getOpen24h(item: MultisportItem) {

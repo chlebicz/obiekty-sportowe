@@ -1,6 +1,15 @@
-import { ArrowLeftIcon, ArrowRightIcon } from '@heroicons/react/24/outline';
+import {
+  ArrowLeftIcon,
+  ArrowRightIcon,
+  PhotoIcon
+} from '@heroicons/react/24/outline';
 import { useTranslations } from 'next-intl';
-import { ButtonHTMLAttributes, DetailedHTMLProps, useState } from 'react';
+import {
+  ButtonHTMLAttributes,
+  DetailedHTMLProps,
+  useEffect,
+  useState
+} from 'react';
 
 function GalleryDot(
   { active, className, ...props }: { active: boolean } & DetailedHTMLProps<
@@ -24,24 +33,49 @@ function GalleryDot(
   )
 }
 
+function UnavailableImagePlaceholder({
+  message,
+  className = ''
+}: {
+  message: string,
+  className?: string
+}) {
+  return (
+    <div
+      className={`
+        bg-gray-200 flex flex-col items-center justify-center
+        gap-2 text-gray-500 px-12 text-center ${className}
+      `}
+    >
+      <PhotoIcon className='h-10 w-10 text-gray-400' aria-hidden='true' />
+      <span className='text-sm'>{message}</span>
+    </div>
+  );
+}
+
 export default function ImageGallery({ images, className }: {
   images: string[], className?: string
 }) {
   const t = useTranslations('ImageGallery');
   const [current, setCurrent] = useState(0);
+  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    setCurrent(0);
+  }, [images]);
 
   if (images.length === 0) {
     return (
-      <div
-        className={`
-          bg-gray-200 flex items-center justify-center
-          text-gray-500 ${className}
-        `}
-      >
-        <span>{t('noImages')}</span>
-      </div>
+      <UnavailableImagePlaceholder
+        message={t('noImages')}
+        className={className}
+      />
     );
   }
+
+  const safeCurrent = current < images.length ? current : 0;
+  const currentImage = images[safeCurrent];
+  const isImageUnavailable = !currentImage || Boolean(failedImages[currentImage]);
 
   const prev = () =>
     setCurrent((prev) => (prev === 0 ? images.length - 1 : prev - 1));
@@ -50,11 +84,22 @@ export default function ImageGallery({ images, className }: {
 
   return (
     <div className={`relative overflow-hidden shadow-md ${className}`}>
-      <img
-        src={images[current]}
-        alt={`Gallery image ${current + 1}`}
-        className='w-full h-full object-cover transition-all duration-500'
-      />
+      {isImageUnavailable ? (
+        <UnavailableImagePlaceholder
+          message={t('imageUnavailable')}
+          className='w-full h-full'
+        />
+      ) : (
+        <img
+          key={currentImage}
+          src={currentImage}
+          alt={t('imageAlt', { number: safeCurrent + 1 })}
+          onError={() =>
+            setFailedImages((prev) => ({ ...prev, [currentImage]: true }))
+          }
+          className='w-full h-full object-cover transition-all duration-500'
+        />
+      )}
 
       <button
         onClick={prev}
@@ -78,7 +123,7 @@ export default function ImageGallery({ images, className }: {
         {images.map((_, idx) => (
           <GalleryDot
             key={idx}
-            active={current === idx}
+            active={safeCurrent === idx}
             onClick={() => setCurrent(idx)}
           />
         ))}
